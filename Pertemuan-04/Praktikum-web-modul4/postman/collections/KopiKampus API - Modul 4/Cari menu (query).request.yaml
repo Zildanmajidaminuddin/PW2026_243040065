@@ -1,0 +1,8 @@
+$kind: http-request
+url: |
+  http://localhost:3000/api/menu?cari=latte
+method: GET
+queryParams:
+  cari: |
+    latte
+order: 2000

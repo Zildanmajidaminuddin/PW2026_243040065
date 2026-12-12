@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{baseUrl}}/api/watchlist"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"title": "Arrival", "genre": "Sci-Fi, Drama", "year": 2016, "rating": 7.9}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status 201', () => pm.response.to.have.status(201));
+      const data = pm.response.json().data;
+      pm.collectionVariables.set('createdId', data.id);
+      pm.test('Data memiliki ID', () => pm.expect(data.id).to.be.a('number'));
+    language: text/javascript
+order: 4000

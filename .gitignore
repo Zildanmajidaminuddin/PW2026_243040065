@@ -1,0 +1,31 @@
+﻿# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+build/
+dist/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Build and cache
+.turbo/
+.vercel/
+coverage/
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Local backup and root package lock
+/MovieSpace-Modul4-backup/
+/package-lock.json
+
+# Local backup and root package lock
+/MovieSpace-Modul4-backup/
+/package-lock.json

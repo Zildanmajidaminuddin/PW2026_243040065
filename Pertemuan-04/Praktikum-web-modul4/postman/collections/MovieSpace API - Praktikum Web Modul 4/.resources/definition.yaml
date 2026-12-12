@@ -1,0 +1,5 @@
+$kind: collection
+description: Pengujian CRUD watchlist termasuk skenario validasi 400 dan ID tidak ditemukan 404.
+variables:
+  baseUrl: http://localhost:3000
+  createdId: "4"
