@@ -1,18 +1,10 @@
-
 import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 
 const STORAGE_KEY = "dompetku-transactions";
 
 const categories = {
-  income: [
-    "Uang Saku",
-    "Gaji",
-    "Beasiswa",
-    "Hadiah",
-    "Usaha",
-    "Lainnya",
-  ],
+  income: ["Uang Saku", "Gaji", "Beasiswa", "Hadiah", "Usaha", "Lainnya"],
   expense: [
     "Makanan",
     "Transportasi",
@@ -87,10 +79,7 @@ const validateTransaction = (item) => {
     return false;
   }
 
-  if (
-    typeof item.id !== "string" ||
-    item.id.trim() === ""
-  ) {
+  if (typeof item.id !== "string" || item.id.trim() === "") {
     return false;
   }
 
@@ -106,9 +95,7 @@ const validateTransaction = (item) => {
     return false;
   }
 
-  if (
-    !categories[item.type].includes(item.category)
-  ) {
+  if (!categories[item.type].includes(item.category)) {
     return false;
   }
 
@@ -151,8 +138,7 @@ const loadTransactions = () => {
     }
 
     // Jangan migrasikan ulang setelah proses migrasi pernah diselesaikan.
-    const migrationCompleted =
-      localStorage.getItem(MIGRATION_KEY) === "true";
+    const migrationCompleted = localStorage.getItem(MIGRATION_KEY) === "true";
 
     if (migrationCompleted) return [];
 
@@ -214,10 +200,7 @@ const loadTransactions = () => {
       .filter(Boolean);
 
     // Simpan hasil migrasi tanpa menghapus data lama.
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(migratedTransactions)
-    );
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(migratedTransactions));
     localStorage.setItem(MIGRATION_KEY, "true");
 
     return migratedTransactions;
@@ -232,9 +215,7 @@ const createTransactionId = () => {
     return `tx-${globalThis.crypto.randomUUID()}`;
   }
 
-  return `tx-${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2, 10)}`;
+  return `tx-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
 const validateForm = (form) => {
@@ -270,9 +251,7 @@ const validateForm = (form) => {
 };
 
 function App() {
-  const [transactions, setTransactions] = useState(
-    loadTransactions
-  );
+  const [transactions, setTransactions] = useState(loadTransactions);
 
   const [form, setForm] = useState(createInitialForm);
   const [editingId, setEditingId] = useState(null);
@@ -286,26 +265,19 @@ function App() {
 
   const today = new Date();
 
-  const [reportMonth, setReportMonth] = useState(
-    String(today.getMonth() + 1)
-  );
+  const [reportMonth, setReportMonth] = useState(String(today.getMonth() + 1));
 
-  const [reportYear, setReportYear] = useState(
-    String(today.getFullYear())
-  );
+  const [reportYear, setReportYear] = useState(String(today.getFullYear()));
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(transactions)
-      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
 
       setStorageError("");
     } catch (error) {
       console.error("Gagal menyimpan transaksi:", error);
       setStorageError(
-        "Data gagal disimpan. Periksa kapasitas penyimpanan browser."
+        "Data gagal disimpan. Periksa kapasitas penyimpanan browser.",
       );
     }
   }, [transactions]);
@@ -315,7 +287,7 @@ function App() {
       transactions
         .filter((item) => item.type === "income")
         .reduce((total, item) => total + item.amount, 0),
-    [transactions]
+    [transactions],
   );
 
   const totalExpense = useMemo(
@@ -323,19 +295,17 @@ function App() {
       transactions
         .filter((item) => item.type === "expense")
         .reduce((total, item) => total + item.amount, 0),
-    [transactions]
+    [transactions],
   );
 
   const balance = totalIncome - totalExpense;
 
   const availableYears = useMemo(
     () =>
-      [
-        ...new Set(
-          transactions.map((item) => item.date.slice(0, 4))
-        ),
-      ].sort((a, b) => Number(b) - Number(a)),
-    [transactions]
+      [...new Set(transactions.map((item) => item.date.slice(0, 4)))].sort(
+        (a, b) => Number(b) - Number(a),
+      ),
+    [transactions],
   );
 
   const filteredTransactions = useMemo(() => {
@@ -346,20 +316,17 @@ function App() {
         item.description.toLowerCase().includes(keyword) ||
         item.category.toLowerCase().includes(keyword);
 
-      const matchesType =
-        filterType === "all" || item.type === filterType;
+      const matchesType = filterType === "all" || item.type === filterType;
 
       const matchesCategory =
-        filterCategory === "all" ||
-        item.category === filterCategory;
+        filterCategory === "all" || item.category === filterCategory;
 
       const matchesMonth =
         filterMonth === "all" ||
         Number(item.date.slice(5, 7)) === Number(filterMonth);
 
       const matchesYear =
-        filterYear === "all" ||
-        item.date.slice(0, 4) === filterYear;
+        filterYear === "all" || item.date.slice(0, 4) === filterYear;
 
       return (
         matchesSearch &&
@@ -393,9 +360,9 @@ function App() {
       transactions.filter(
         (item) =>
           Number(item.date.slice(5, 7)) === Number(reportMonth) &&
-          item.date.slice(0, 4) === reportYear
+          item.date.slice(0, 4) === reportYear,
       ),
-    [transactions, reportMonth, reportYear]
+    [transactions, reportMonth, reportYear],
   );
 
   const reportIncome = reportTransactions
@@ -408,11 +375,63 @@ function App() {
 
   const reportBalance = reportIncome - reportExpense;
 
+  const handleExportCSV = () => {
+    if (reportTransactions.length === 0) {
+      alert("Tidak ada transaksi pada periode ini untuk diekspor.");
+      return;
+    }
+
+    const headers = [
+      "Tanggal",
+      "Jenis Transaksi",
+      "Deskripsi",
+      "Kategori",
+      "Nominal (Rp)",
+    ];
+
+    const escapeCSV = (value) => {
+      let safeValue = String(value ?? "");
+
+      // Mencegah teks yang diawali karakter formula diperlakukan sebagai rumus Excel.
+      if (/^[=+\-@]/.test(safeValue)) {
+        safeValue = `'${safeValue}`;
+      }
+
+      return `"${safeValue.replace(/"/g, '""')}"`;
+    };
+
+    const rows = reportTransactions.map((item) => [
+      item.date,
+      item.type === "income" ? "Pemasukan" : "Pengeluaran",
+      item.description,
+      item.category,
+      item.amount,
+    ]);
+
+    const csvContent = [headers, ...rows]
+      .map((row) => row.map(escapeCSV).join(";"))
+      .join("\r\n");
+
+    const blob = new Blob(["\uFEFF", csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const monthNumber = String(reportMonth).padStart(2, "0");
+
+    link.href = url;
+    link.download = `laporan-dompetku-${reportYear}-${monthNumber}.csv`;
+
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const reportYears = [
-    ...new Set([
-      String(today.getFullYear()),
-      ...availableYears,
-    ]),
+    ...new Set([String(today.getFullYear()), ...availableYears]),
   ].sort((a, b) => Number(b) - Number(a));
 
   const handleChange = (e) => {
@@ -454,7 +473,7 @@ function App() {
 
     if (editingId) {
       const transactionExists = transactions.some(
-        (item) => item.id === editingId
+        (item) => item.id === editingId,
       );
 
       if (!transactionExists) {
@@ -465,10 +484,8 @@ function App() {
 
       setTransactions((previous) =>
         previous.map((item) =>
-          item.id === editingId
-            ? { ...item, ...transactionData }
-            : item
-        )
+          item.id === editingId ? { ...item, ...transactionData } : item,
+        ),
       );
 
       setEditingId(null);
@@ -479,10 +496,7 @@ function App() {
         ...transactionData,
       };
 
-      setTransactions((previous) => [
-        newTransaction,
-        ...previous,
-      ]);
+      setTransactions((previous) => [newTransaction, ...previous]);
 
       alert("Transaksi berhasil ditambahkan.");
     }
@@ -513,9 +527,7 @@ function App() {
   };
 
   const handleDelete = (id) => {
-    const transactionExists = transactions.some(
-      (item) => item.id === id
-    );
+    const transactionExists = transactions.some((item) => item.id === id);
 
     if (!transactionExists) {
       alert("Transaksi tidak ditemukan.");
@@ -523,14 +535,12 @@ function App() {
     }
 
     const confirmed = window.confirm(
-      "Apakah Anda yakin ingin menghapus transaksi ini?"
+      "Apakah Anda yakin ingin menghapus transaksi ini?",
     );
 
     if (!confirmed) return;
 
-    setTransactions((previous) =>
-      previous.filter((item) => item.id !== id)
-    );
+    setTransactions((previous) => previous.filter((item) => item.id !== id));
 
     if (editingId === id) {
       setEditingId(null);
@@ -599,9 +609,7 @@ function App() {
         </section>
 
         <section className="form-section" id="transaksi">
-          <h2>
-            {editingId ? "Edit Transaksi" : "Tambah Transaksi"}
-          </h2>
+          <h2>{editingId ? "Edit Transaksi" : "Tambah Transaksi"}</h2>
 
           <form onSubmit={handleSubmit}>
             <div className="form-group">
@@ -683,10 +691,7 @@ function App() {
             </button>
 
             {editingId && (
-              <button
-                type="button"
-                onClick={handleCancelEdit}
-              >
+              <button type="button" onClick={handleCancelEdit}>
                 Batal Edit
               </button>
             )}
@@ -729,9 +734,7 @@ function App() {
               <select
                 id="filterCategory"
                 value={filterCategory}
-                onChange={(e) =>
-                  setFilterCategory(e.target.value)
-                }
+                onChange={(e) => setFilterCategory(e.target.value)}
               >
                 <option value="all">Semua Kategori</option>
                 {(filterType === "all"
@@ -740,7 +743,7 @@ function App() {
                 )
                   .filter(
                     (category, index, array) =>
-                      array.indexOf(category) === index
+                      array.indexOf(category) === index,
                   )
                   .map((category) => (
                     <option key={category} value={category}>
@@ -792,8 +795,8 @@ function App() {
           </div>
 
           <p className="transaction-count">
-            Menampilkan {filteredTransactions.length} dari{" "}
-            {transactions.length} transaksi
+            Menampilkan {filteredTransactions.length} dari {transactions.length}{" "}
+            transaksi
           </p>
 
           <div className="summary">
@@ -818,10 +821,7 @@ function App() {
               <p>Transaksi tidak ditemukan.</p>
             ) : (
               filteredTransactions.map((item) => (
-                <div
-                  className="transaction-item"
-                  key={item.id}
-                >
+                <div className="transaction-item" key={item.id}>
                   <div>
                     <h3>{item.description}</h3>
                     <p>
@@ -831,27 +831,17 @@ function App() {
 
                   <div className="transaction-actions">
                     <strong
-                      className={
-                        item.type === "income"
-                          ? "income"
-                          : "expense"
-                      }
+                      className={item.type === "income" ? "income" : "expense"}
                     >
                       {item.type === "income" ? "+" : "-"}
                       {formatRupiah(item.amount)}
                     </strong>
 
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(item)}
-                    >
+                    <button type="button" onClick={() => handleEdit(item)}>
                       Edit
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                    >
+                    <button type="button" onClick={() => handleDelete(item.id)}>
                       Hapus
                     </button>
                   </div>
@@ -865,8 +855,8 @@ function App() {
           <h2>Laporan Keuangan Bulanan</h2>
 
           <p>
-            Ringkasan pemasukan dan pengeluaran berdasarkan
-            bulan dan tahun yang dipilih.
+            Ringkasan pemasukan dan pengeluaran berdasarkan bulan dan tahun yang
+            dipilih.
           </p>
 
           <div className="report-filter">
@@ -901,6 +891,16 @@ function App() {
             </div>
           </div>
 
+          <button
+            type="button"
+            className="export-csv-button"
+            onClick={handleExportCSV}
+            disabled={reportTransactions.length === 0}
+          >
+            <span>⬇</span>
+            Ekspor Laporan CSV
+          </button>
+
           <div className="summary">
             <div className="summary-card">
               <h3>Pemasukan Bulanan</h3>
@@ -920,8 +920,7 @@ function App() {
           </div>
 
           <h3>
-            Rincian Transaksi {months[Number(reportMonth) - 1]}{" "}
-            {reportYear}
+            Rincian Transaksi {months[Number(reportMonth) - 1]} {reportYear}
           </h3>
 
           {reportTransactions.length === 0 ? (
@@ -929,10 +928,7 @@ function App() {
           ) : (
             <div className="transaction-list">
               {reportTransactions.map((item) => (
-                <div
-                  className="transaction-item"
-                  key={item.id}
-                >
+                <div className="transaction-item" key={item.id}>
                   <div>
                     <h3>{item.description}</h3>
                     <p>
@@ -941,11 +937,7 @@ function App() {
                   </div>
 
                   <strong
-                    className={
-                      item.type === "income"
-                        ? "income"
-                        : "expense"
-                    }
+                    className={item.type === "income" ? "income" : "expense"}
                   >
                     {item.type === "income" ? "+" : "-"}
                     {formatRupiah(item.amount)}

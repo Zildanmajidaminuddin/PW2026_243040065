@@ -23,3 +23,29 @@ input,
 select {
   font: inherit;
 }
+.export-csv-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 12px 20px;
+  background-color: #3f60c4;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.export-csv-button:hover {
+  background-color: #304da5;
+  transform: translateY(-1px);
+}
+
+.export-csv-button:disabled {
+  background-color: #aebbdc;
+  cursor: not-allowed;
+  transform: none;
+}
