@@ -65,7 +65,10 @@ const createInitialForm = () => ({
 });
 
 const isValidDate = (dateString) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+  if (
+    typeof dateString !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(dateString)
+  ) {
     return false;
   }
 
@@ -80,7 +83,9 @@ const isValidDate = (dateString) => {
 };
 
 const validateTransaction = (item) => {
-  if (!item || typeof item !== "object") return false;
+  if (!item || typeof item !== "object" || Array.isArray(item)) {
+    return false;
+  }
 
   if (
     typeof item.id !== "string" ||
@@ -116,41 +121,152 @@ const validateTransaction = (item) => {
     return false;
   }
 
-  if (!isValidDate(item.date)) {
-    return false;
-  }
-
-  return true;
+  return isValidDate(item.date);
 };
 
 const loadTransactions = () => {
+  const MIGRATION_KEY = "dompetku-legacy-migration-v1";
+
   try {
+    // Baca data DompetKu yang sudah menggunakan format terbaru.
     const saved = localStorage.getItem(STORAGE_KEY);
 
-    if (!saved) return [];
+    if (saved) {
+      const parsed = JSON.parse(saved);
 
-    const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const validTransactions = parsed.filter(validateTransaction);
+        const uniqueTransactions = [];
+        const usedIds = new Set();
 
-    if (!Array.isArray(parsed)) return [];
+        validTransactions.forEach((item) => {
+          if (!usedIds.has(item.id)) {
+            usedIds.add(item.id);
+            uniqueTransactions.push(item);
+          }
+        });
 
-    const validTransactions = parsed.filter(
-      validateTransaction
-    );
-
-    const uniqueTransactions = [];
-    const usedIds = new Set();
-
-    validTransactions.forEach((item) => {
-      if (!usedIds.has(item.id)) {
-        usedIds.add(item.id);
-        uniqueTransactions.push(item);
+        return uniqueTransactions;
       }
-    });
+    }
 
-    return uniqueTransactions;
-  } catch {
+    // Jangan migrasikan ulang setelah proses migrasi pernah diselesaikan.
+    const migrationCompleted =
+      localStorage.getItem(MIGRATION_KEY) === "true";
+
+    if (migrationCompleted) return [];
+
+    // Ambil data dari aplikasi pencatatan keuangan versi sebelumnya.
+    const oldData = localStorage.getItem("catatan-keuangan");
+
+    if (!oldData) {
+      localStorage.setItem(MIGRATION_KEY, "true");
+      return [];
+    }
+
+    const oldTransactions = JSON.parse(oldData);
+
+    if (!Array.isArray(oldTransactions)) {
+      console.warn("Format data lama tidak valid; migrasi dibatalkan.");
+      return [];
+    }
+
+    const migratedTransactions = oldTransactions
+      .map((item) => {
+        if (!item || typeof item !== "object") return null;
+
+        const type =
+          item.jenis === "pemasukan"
+            ? "income"
+            : item.jenis === "pengeluaran"
+              ? "expense"
+              : null;
+
+        if (!type) return null;
+
+        const rawDate = new Date(item.tanggal);
+        if (Number.isNaN(rawDate.getTime())) return null;
+
+        // Gunakan tanggal lokal agar tanggal transaksi tidak bergeser.
+        const year = rawDate.getFullYear();
+        const month = String(rawDate.getMonth() + 1).padStart(2, "0");
+        const day = String(rawDate.getDate()).padStart(2, "0");
+        const date = `${year}-${month}-${day}`;
+
+        const description = String(item.keterangan ?? "").trim();
+        const amount = Number(item.nominal);
+        const categoryList = categories[type];
+        const category = categoryList.includes(item.kategori)
+          ? item.kategori
+          : "Lainnya";
+
+        const transaction = {
+          id: `tx-${String(item.id ?? createTransactionId())}`,
+          type,
+          description,
+          category,
+          amount,
+          date,
+        };
+
+        return validateTransaction(transaction) ? transaction : null;
+      })
+      .filter(Boolean);
+
+    // Simpan hasil migrasi tanpa menghapus data lama.
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(migratedTransactions)
+    );
+    localStorage.setItem(MIGRATION_KEY, "true");
+
+    return migratedTransactions;
+  } catch (error) {
+    console.error("Gagal membaca atau memigrasikan transaksi:", error);
     return [];
   }
+};
+
+const createTransactionId = () => {
+  if (globalThis.crypto?.randomUUID) {
+    return `tx-${globalThis.crypto.randomUUID()}`;
+  }
+
+  return `tx-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 10)}`;
+};
+
+const validateForm = (form) => {
+  const description = form.description.trim();
+  const amount = Number(form.amount);
+
+  if (description.length < 3 || description.length > 60) {
+    return "Deskripsi harus terdiri dari 3 sampai 60 karakter.";
+  }
+
+  if (!["income", "expense"].includes(form.type)) {
+    return "Jenis transaksi tidak valid.";
+  }
+
+  if (!categories[form.type].includes(form.category)) {
+    return "Kategori tidak sesuai dengan jenis transaksi.";
+  }
+
+  if (
+    form.amount === "" ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    amount > 1000000000
+  ) {
+    return "Nominal harus lebih dari 0 dan maksimal Rp1.000.000.000.";
+  }
+
+  if (!isValidDate(form.date)) {
+    return "Tanggal transaksi tidak valid.";
+  }
+
+  return null;
 };
 
 function App() {
@@ -160,6 +276,7 @@ function App() {
 
   const [form, setForm] = useState(createInitialForm);
   const [editingId, setEditingId] = useState(null);
+  const [storageError, setStorageError] = useState("");
 
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("all");
@@ -183,15 +300,16 @@ function App() {
         STORAGE_KEY,
         JSON.stringify(transactions)
       );
+
+      setStorageError("");
     } catch (error) {
       console.error("Gagal menyimpan transaksi:", error);
-      alert(
+      setStorageError(
         "Data gagal disimpan. Periksa kapasitas penyimpanan browser."
       );
     }
   }, [transactions]);
 
-  // Ringkasan seluruh transaksi
   const totalIncome = useMemo(
     () =>
       transactions
@@ -220,7 +338,6 @@ function App() {
     [transactions]
   );
 
-  // Filter transaksi
   const filteredTransactions = useMemo(() => {
     return transactions.filter((item) => {
       const keyword = search.trim().toLowerCase();
@@ -261,7 +378,6 @@ function App() {
     filterYear,
   ]);
 
-  // Ringkasan transaksi berdasarkan hasil filter
   const filteredIncome = filteredTransactions
     .filter((item) => item.type === "income")
     .reduce((total, item) => total + item.amount, 0);
@@ -272,13 +388,15 @@ function App() {
 
   const filteredBalance = filteredIncome - filteredExpense;
 
-  // Laporan bulanan
-  const reportTransactions = transactions.filter((item) => {
-    return (
-      Number(item.date.slice(5, 7)) === Number(reportMonth) &&
-      item.date.slice(0, 4) === reportYear
-    );
-  });
+  const reportTransactions = useMemo(
+    () =>
+      transactions.filter(
+        (item) =>
+          Number(item.date.slice(5, 7)) === Number(reportMonth) &&
+          item.date.slice(0, 4) === reportYear
+      ),
+    [transactions, reportMonth, reportYear]
+  );
 
   const reportIncome = reportTransactions
     .filter((item) => item.type === "income")
@@ -297,7 +415,6 @@ function App() {
     ]),
   ].sort((a, b) => Number(b) - Number(a));
 
-  // Mengubah data form
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -317,53 +434,35 @@ function App() {
     });
   };
 
-  // Menambah dan mengedit transaksi
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    const description = form.description.trim();
-    const amount = Number(form.amount);
+    const errorMessage = validateForm(form);
 
-    if (description.length < 3 || description.length > 60) {
-      alert("Deskripsi harus terdiri dari 3 sampai 60 karakter.");
-      return;
-    }
-
-    if (!["income", "expense"].includes(form.type)) {
-      alert("Jenis transaksi tidak valid.");
-      return;
-    }
-
-    if (!categories[form.type].includes(form.category)) {
-      alert("Kategori tidak sesuai dengan jenis transaksi.");
-      return;
-    }
-
-    if (
-      !Number.isFinite(amount) ||
-      amount <= 0 ||
-      amount > 1000000000
-    ) {
-      alert(
-        "Nominal harus lebih dari 0 dan maksimal Rp1.000.000.000."
-      );
-      return;
-    }
-
-    if (!isValidDate(form.date)) {
-      alert("Tanggal transaksi tidak valid.");
+    if (errorMessage) {
+      alert(errorMessage);
       return;
     }
 
     const transactionData = {
       type: form.type,
-      description,
+      description: form.description.trim(),
       category: form.category,
-      amount,
+      amount: Number(form.amount),
       date: form.date,
     };
 
     if (editingId) {
+      const transactionExists = transactions.some(
+        (item) => item.id === editingId
+      );
+
+      if (!transactionExists) {
+        alert("Transaksi yang ingin diedit tidak ditemukan.");
+        handleCancelEdit();
+        return;
+      }
+
       setTransactions((previous) =>
         previous.map((item) =>
           item.id === editingId
@@ -373,9 +472,10 @@ function App() {
       );
 
       setEditingId(null);
+      alert("Transaksi berhasil diperbarui.");
     } else {
       const newTransaction = {
-        id: crypto.randomUUID(),
+        id: createTransactionId(),
         ...transactionData,
       };
 
@@ -383,13 +483,19 @@ function App() {
         newTransaction,
         ...previous,
       ]);
+
+      alert("Transaksi berhasil ditambahkan.");
     }
 
     setForm(createInitialForm());
   };
 
-  // Mengedit transaksi
   const handleEdit = (item) => {
+    if (!validateTransaction(item)) {
+      alert("Data transaksi tidak valid dan tidak dapat diedit.");
+      return;
+    }
+
     setForm({
       type: item.type,
       description: item.description,
@@ -406,8 +512,16 @@ function App() {
     });
   };
 
-  // Menghapus transaksi
   const handleDelete = (id) => {
+    const transactionExists = transactions.some(
+      (item) => item.id === id
+    );
+
+    if (!transactionExists) {
+      alert("Transaksi tidak ditemukan.");
+      return;
+    }
+
     const confirmed = window.confirm(
       "Apakah Anda yakin ingin menghapus transaksi ini?"
     );
@@ -424,13 +538,11 @@ function App() {
     }
   };
 
-  // Membatalkan proses edit
   const handleCancelEdit = () => {
     setEditingId(null);
     setForm(createInitialForm());
   };
 
-  // Mengatur ulang filter
   const resetFilters = () => {
     setSearch("");
     setFilterType("all");
@@ -455,12 +567,15 @@ function App() {
       <main className="main-content">
         <header className="header" id="dashboard">
           <h1>Dashboard Keuangan</h1>
-          <p>
-            Kelola pemasukan dan pengeluaran pribadi Anda.
-          </p>
+          <p>Kelola pemasukan dan pengeluaran pribadi Anda.</p>
         </header>
 
-        {/* Ringkasan seluruh transaksi */}
+        {storageError && (
+          <div className="storage-error" role="alert">
+            {storageError}
+          </div>
+        )}
+
         <section className="summary">
           <div className="summary-card">
             <h3>Total Saldo</h3>
@@ -483,7 +598,6 @@ function App() {
           </div>
         </section>
 
-        {/* Form transaksi */}
         <section className="form-section" id="transaksi">
           <h2>
             {editingId ? "Edit Transaksi" : "Tambah Transaksi"}
@@ -492,7 +606,6 @@ function App() {
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label htmlFor="type">Jenis Transaksi</label>
-
               <select
                 id="type"
                 name="type"
@@ -506,7 +619,6 @@ function App() {
 
             <div className="form-group">
               <label htmlFor="description">Deskripsi</label>
-
               <input
                 id="description"
                 type="text"
@@ -522,7 +634,6 @@ function App() {
 
             <div className="form-group">
               <label htmlFor="category">Kategori</label>
-
               <select
                 id="category"
                 name="category"
@@ -531,7 +642,6 @@ function App() {
                 required
               >
                 <option value="">Pilih Kategori</option>
-
                 {categories[form.type].map((category) => (
                   <option key={category} value={category}>
                     {category}
@@ -542,7 +652,6 @@ function App() {
 
             <div className="form-group">
               <label htmlFor="amount">Nominal (Rp)</label>
-
               <input
                 id="amount"
                 type="number"
@@ -559,7 +668,6 @@ function App() {
 
             <div className="form-group">
               <label htmlFor="date">Tanggal</label>
-
               <input
                 id="date"
                 type="date"
@@ -571,9 +679,7 @@ function App() {
             </div>
 
             <button type="submit">
-              {editingId
-                ? "Simpan Perubahan"
-                : "Tambah Transaksi"}
+              {editingId ? "Simpan Perubahan" : "Tambah Transaksi"}
             </button>
 
             {editingId && (
@@ -587,14 +693,12 @@ function App() {
           </form>
         </section>
 
-        {/* Riwayat dan filter transaksi */}
         <section className="transaction-section" id="riwayat">
           <h2>Riwayat Transaksi</h2>
 
           <div className="filter-section">
             <div className="filter-group">
               <label htmlFor="search">Cari Transaksi</label>
-
               <input
                 id="search"
                 type="text"
@@ -605,10 +709,7 @@ function App() {
             </div>
 
             <div className="filter-group">
-              <label htmlFor="filterType">
-                Jenis Transaksi
-              </label>
-
+              <label htmlFor="filterType">Jenis Transaksi</label>
               <select
                 id="filterType"
                 value={filterType}
@@ -625,7 +726,6 @@ function App() {
 
             <div className="filter-group">
               <label htmlFor="filterCategory">Kategori</label>
-
               <select
                 id="filterCategory"
                 value={filterCategory}
@@ -634,7 +734,6 @@ function App() {
                 }
               >
                 <option value="all">Semua Kategori</option>
-
                 {(filterType === "all"
                   ? [...categories.income, ...categories.expense]
                   : categories[filterType]
@@ -653,14 +752,12 @@ function App() {
 
             <div className="filter-group">
               <label htmlFor="filterMonth">Bulan</label>
-
               <select
                 id="filterMonth"
                 value={filterMonth}
                 onChange={(e) => setFilterMonth(e.target.value)}
               >
                 <option value="all">Semua Bulan</option>
-
                 {months.map((month, index) => (
                   <option key={month} value={index + 1}>
                     {month}
@@ -671,14 +768,12 @@ function App() {
 
             <div className="filter-group">
               <label htmlFor="filterYear">Tahun</label>
-
               <select
                 id="filterYear"
                 value={filterYear}
                 onChange={(e) => setFilterYear(e.target.value)}
               >
                 <option value="all">Semua Tahun</option>
-
                 {availableYears.map((year) => (
                   <option key={year} value={year}>
                     {year}
@@ -701,7 +796,6 @@ function App() {
             {transactions.length} transaksi
           </p>
 
-          {/* Ringkasan hasil filter */}
           <div className="summary">
             <div className="summary-card">
               <h3>Pemasukan Terfilter</h3>
@@ -730,7 +824,6 @@ function App() {
                 >
                   <div>
                     <h3>{item.description}</h3>
-
                     <p>
                       {item.category} • {item.date}
                     </p>
@@ -768,7 +861,6 @@ function App() {
           </div>
         </section>
 
-        {/* Laporan bulanan */}
         <section className="report-section" id="laporan">
           <h2>Laporan Keuangan Bulanan</h2>
 
@@ -780,7 +872,6 @@ function App() {
           <div className="report-filter">
             <div className="form-group">
               <label htmlFor="reportMonth">Pilih Bulan</label>
-
               <select
                 id="reportMonth"
                 value={reportMonth}
@@ -796,7 +887,6 @@ function App() {
 
             <div className="form-group">
               <label htmlFor="reportYear">Pilih Tahun</label>
-
               <select
                 id="reportYear"
                 value={reportYear}
@@ -825,10 +915,7 @@ function App() {
             <div className="summary-card">
               <h3>Selisih Keuangan</h3>
               <h2>{formatRupiah(reportBalance)}</h2>
-
-              <p>
-                {reportBalance >= 0 ? "Surplus" : "Defisit"}
-              </p>
+              <p>{reportBalance >= 0 ? "Surplus" : "Defisit"}</p>
             </div>
           </div>
 
@@ -848,7 +935,6 @@ function App() {
                 >
                   <div>
                     <h3>{item.description}</h3>
-
                     <p>
                       {item.category} • {item.date}
                     </p>
